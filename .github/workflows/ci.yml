@@ -22,7 +22,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      # Pas de --selftest ici : il lit les écrans réels, et le runner n'en a pas.
+      # No --selftest here: it reads the real displays, and the runner has none.
       - name: Build
         shell: powershell
         run: ./build.ps1

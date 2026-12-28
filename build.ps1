@@ -1,5 +1,5 @@
-# Compilation avec le compilateur C# in-box (.NET Framework 4.x), sans SDK ni NuGet.
-# -Version : version semver (ex. 1.2.3) inscrite dans l'exe ; utilisée par la CI de release.
+# Build with the in-box C# compiler (.NET Framework 4.x), no SDK, no NuGet.
+# -Version: semver version (e.g. 1.2.3) written into the exe; used by the release CI.
 param(
     [string]$Version = '0.0.0'
 )
@@ -13,19 +13,19 @@ $out = Join-Path $bin 'TrayDisplays.exe'
 $manifest = Join-Path $root 'app.manifest'
 
 if (-not (Test-Path $csc)) {
-    throw "Compilateur introuvable : $csc"
+    throw "Compiler not found: $csc"
 }
 
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
 
 $sources = @(Get-ChildItem -Path (Join-Path $root 'src') -Filter '*.cs' | ForEach-Object { $_.FullName })
 if ($sources.Count -eq 0) {
-    throw "Aucun fichier .cs dans src\"
+    throw "No .cs file in src\"
 }
 
-# Version dans les propriétés de l'exe (partie numérique x.y.z uniquement pour AssemblyVersion).
+# Version in the exe properties (only the numeric x.y.z part for AssemblyVersion).
 if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)') {
-    throw "Version invalide : $Version (attendu x.y.z)"
+    throw "Invalid version: $Version (expected x.y.z)"
 }
 $numeric = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
 $obj = Join-Path $root 'obj'
@@ -40,12 +40,13 @@ $assemblyInfo = Join-Path $obj 'AssemblyInfo.cs'
 ) | Set-Content -Path $assemblyInfo -Encoding UTF8
 $sources += $assemblyInfo
 
-# NB : les valeurs sont calculées avant le tableau, sinon '+' devient une concaténation de tableaux.
+# NB: values are computed before the array, otherwise '+' concatenates arrays.
 $options = @(
     '/target:winexe',
     '/platform:x64',
     '/optimize+',
     '/nologo',
+    '/codepage:65001', # sources are UTF-8 without BOM
     ('/win32manifest:' + $manifest),
     ('/out:' + $out),
     '/reference:System.dll',
@@ -59,7 +60,7 @@ $options = @(
 
 & $csc ($options + $sources)
 if ($LASTEXITCODE -ne 0) {
-    throw "Compilation échouée (exit $LASTEXITCODE)"
+    throw "Build failed (exit $LASTEXITCODE)"
 }
 
 Write-Host "OK : $out"

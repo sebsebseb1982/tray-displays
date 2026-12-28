@@ -7,8 +7,8 @@ using System.Runtime.InteropServices;
 
 namespace TrayDisplays
 {
-    // Diagnostics : vérifie l'ABI, lit la configuration courante et ne valide que les
-    // changements possibles (SDC_VALIDATE / CDS_TEST). Rien n'est jamais appliqué.
+    // Diagnostics: checks the ABI, reads the current configuration and only validates the
+    // possible changes (SDC_VALIDATE). Nothing is ever applied.
     internal static class SelfTest
     {
         private static readonly List<string> _lines = new List<string>();
@@ -16,7 +16,7 @@ namespace TrayDisplays
 
         public static bool Run()
         {
-            Line("--- tailles des structures ---");
+            Line("--- structure sizes ---");
             CheckSize("DevMode", Marshal.SizeOf(typeof(DevMode)), 220);
             CheckSize("DisplayDeviceW", Marshal.SizeOf(typeof(DisplayDeviceW)), 840);
             CheckSize("MonitorInfoEx", Marshal.SizeOf(typeof(MonitorInfoEx)), 104);
@@ -36,88 +36,88 @@ namespace TrayDisplays
                 return Flush();
             }
 
-            Line("--- écrans ---");
+            Line("--- displays ---");
             Line(string.Format("desktop : {0}", state.DesktopBounds));
             foreach (Screen s in state.Screens)
             {
                 Line(string.Format("  {0} · {1} · paths={2} · {3}",
-                    s.Title, s, s.BaselinePaths.Length, s.Enabled ? "actif" : "coupé"));
+                    s.Title, s, s.BaselinePaths.Length, s.Enabled ? "on" : "off"));
             }
             Screen primary = state.PrimaryScreen;
-            Line(string.Format("principal : {0}", primary == null ? "(aucun)" : primary.Title));
+            Line(string.Format("main : {0}", primary == null ? "(none)" : primary.Title));
             if (primary == null)
             {
-                Fail("aucun écran principal détecté");
+                Fail("no main display detected");
             }
 
-            Line("--- validation : configuration identique ---");
+            Line("--- validation: identical configuration ---");
             DisplayConfigData same = DisplayConfigData.Query(
                 Native.QdcOnlyActivePaths | Native.QdcVirtualModeAware);
             uint hr = same.Apply(Native.SdcUseSuppliedConfig | Native.SdcVirtualModeAware | Native.SdcValidate);
-            Expect("config identique", hr, 0);
+            Expect("identical config", hr, 0);
 
-            Line("--- validation : couper chaque écran (SDC_VALIDATE seul) ---");
+            Line("--- validation: turn off each display (SDC_VALIDATE only) ---");
             foreach (Screen s in state.Screens)
             {
                 if (!s.Enabled) continue;
                 string err = state.ValidateToggle(s);
                 if (err != null)
                 {
-                    Fail(string.Format("couper {0} : {1}", s.Title, err));
+                    Fail(string.Format("turn off {0} : {1}", s.Title, err));
                 }
                 else
                 {
-                    Line(string.Format("  couper {0} : OK", s.Title));
+                    Line(string.Format("  turn off {0} : OK", s.Title));
                 }
             }
 
-            Line("--- validation : réactiver chaque écran coupé (SDC_VALIDATE seul) ---");
+            Line("--- validation: turn on each display that is off (SDC_VALIDATE only) ---");
             foreach (Screen s in state.Screens)
             {
                 if (s.Enabled) continue;
                 string err = state.ValidateToggle(s);
                 if (err != null)
                 {
-                    Fail(string.Format("réactiver {0} : {1}", s.Title, err));
+                    Fail(string.Format("turn on {0} : {1}", s.Title, err));
                 }
                 else
                 {
-                    Line(string.Format("  réactiver {0} : OK", s.Title));
+                    Line(string.Format("  turn on {0} : OK", s.Title));
                 }
             }
 
-            Line("--- validation : déplacer chaque écran au-dessus des autres (SDC_VALIDATE seul) ---");
+            Line("--- validation: move each display above the others (SDC_VALIDATE only) ---");
             foreach (Screen s in state.Screens)
             {
                 if (!s.Enabled || state.EnabledCount < 2) continue;
                 Point to = state.SnapPosition(s, new Point(s.Bounds.X, state.DesktopBounds.Top - s.Bounds.Height), 0);
-                string err = to == s.Bounds.Location ? "aucune position libre" : state.ValidateMove(s, to);
+                string err = to == s.Bounds.Location ? "no free position" : state.ValidateMove(s, to);
                 if (err != null)
                 {
-                    Fail(string.Format("déplacer {0} : {1}", s.Title, err));
+                    Fail(string.Format("move {0} : {1}", s.Title, err));
                 }
                 else
                 {
-                    Line(string.Format("  déplacer {0} vers {1} : OK", s.Title, to));
+                    Line(string.Format("  move {0} to {1} : OK", s.Title, to));
                 }
             }
 
-            Line("--- validation : écran principal sur chaque écran (CDS_TEST seul) ---");
+            Line("--- validation: each display as main (SDC_VALIDATE only) ---");
             foreach (Screen s in state.Screens)
             {
                 if (!s.Enabled) continue;
                 string err = state.ValidatePrimary(s);
                 if (err != null)
                 {
-                    Fail(string.Format("principal {0} : {1}", s.Title, err));
+                    Fail(string.Format("main {0} : {1}", s.Title, err));
                 }
                 else
                 {
-                    Line(string.Format("  principal {0} : OK", s.Title));
+                    Line(string.Format("  main {0} : OK", s.Title));
                 }
             }
 
-            Line("--- validation : réactiver tout (SDC_TOPOLOGY_EXTEND + SDC_VALIDATE) ---");
+            Line("--- validation: turn all on (SDC_TOPOLOGY_EXTEND + SDC_VALIDATE) ---");
             uint restore = Native.SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero,
                 Native.SdcTopologyExtend | Native.SdcValidate, IntPtr.Zero);
             Expect("restore all", restore, 0);
@@ -132,7 +132,7 @@ namespace TrayDisplays
             {
                 DevMode dm = new DevMode();
                 dm.dmSize = (ushort)Marshal.SizeOf(typeof(DevMode));
-                // \\.\DISPLAYn (nom du moniteur, tel que renvoyé par GetMonitorInfoW)
+                // \\.\DISPLAYn (monitor name, as returned by GetMonitorInfoW)
                 string device = string.Format("\\\\.\\DISPLAY{0}", n);
                 if (!Native.EnumDisplaySettingsExW(device, Native.EnumCurrentSettings, ref dm, 0))
                 {
@@ -160,7 +160,7 @@ namespace TrayDisplays
                 for (uint j = 0; Native.EnumDisplayDevicesW(adapter.DeviceName, j, ref disp,
                                                         Native.EnumDisplayDevicesInitialized); j++)
                 {
-                    Line(string.Format("    moniteur {0} : {1} / {2}", j, disp.DeviceName, disp.DeviceString));
+                    Line(string.Format("    monitor {0} : {1} / {2}", j, disp.DeviceName, disp.DeviceString));
                 }
             }
         }
@@ -180,7 +180,7 @@ namespace TrayDisplays
                 int tm = active.TargetModeIndex(i);
                 string res = tm != Native.InvalidModeIndex && tm < active.ModeCount
                     ? string.Format("{0} @ {1} Hz", active.TargetResolution(tm), active.TargetRefreshHz(tm))
-                    : "(aucun mode target)";
+                    : "(no target mode)";
                 Line(string.Format("    path {0} flags=0x{1:x} src={2}/{3} tgt={4}/{5} desktop={6} {7}",
                     i, active.PathFlags(i), active.PathAdapterId(i), active.PathSourceId(i),
                     active.PathAdapterId(i), active.PathTargetId(i), region, res));
@@ -203,11 +203,11 @@ namespace TrayDisplays
         {
             if (actual != expected)
             {
-                Fail(string.Format("{0} : taille {1} (attendu {2})", name, actual, expected));
+                Fail(string.Format("{0} : size {1} (expected {2})", name, actual, expected));
             }
             else
             {
-                Line(string.Format("  {0} : {1} octets OK", name, actual));
+                Line(string.Format("  {0} : {1} bytes OK", name, actual));
             }
         }
 
@@ -226,7 +226,7 @@ namespace TrayDisplays
         private static void Fail(string message)
         {
             _ok = false;
-            Line("  ÉCHEC : " + message);
+            Line("  FAILED : " + message);
         }
 
         private static void Line(string text)
@@ -247,9 +247,9 @@ namespace TrayDisplays
             }
             catch (Exception ex)
             {
-                Console.WriteLine("selftest.log impossible : " + ex.Message);
+                Console.WriteLine("cannot write selftest.log: " + ex.Message);
             }
-            Line(_ok ? "=== SELFTEST OK ===" : "=== SELFTEST ÉCHEC ===");
+            Line(_ok ? "=== SELFTEST OK ===" : "=== SELFTEST FAILED ===");
             return _ok;
         }
     }

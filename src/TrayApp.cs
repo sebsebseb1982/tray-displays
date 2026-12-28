@@ -7,11 +7,11 @@ using System.Windows.Forms;
 
 namespace TrayDisplays
 {
-    // Icône dans la barre des tâches : clic gauche = panneau des écrans, clic droit = menu.
-    // Le menu et l'icône ne sont reconstruits que si la configuration change (signature).
+    // Notification area icon: left click = display panel, right click = menu.
+    // The menu and the icon are rebuilt only when the configuration changes (signature).
     internal sealed class TrayApp : IDisposable
     {
-        // L'icône est dessinée en 32x32 ; la barre des tâches la réduit à sa taille.
+        // The icon is drawn at 32x32; the taskbar scales it down.
         private const int IconSize = 32;
         private const int IconMargin = 3;
 
@@ -32,7 +32,7 @@ namespace TrayDisplays
         private string _signature = null;
         private bool _disposed = false;
 
-        // Vrai quand une mise à jour est installée : Program relance alors le nouvel exe.
+        // True once an update is installed: Program then starts the new exe.
         public bool RestartRequested { get; private set; }
 
         public TrayApp(DisplayState state)
@@ -43,9 +43,10 @@ namespace TrayDisplays
 
             _menu = new ContextMenuStrip();
             _menu.ShowImageMargin = false;
+            _menu.ShowCheckMargin = true;
 
             _icon = new NotifyIcon();
-            _icon.Text = "Écrans connectés — clic pour afficher";
+            _icon.Text = L.T("tray.tooltip");
             _icon.ContextMenuStrip = _menu;
             _icon.Visible = true;
             _icon.MouseClick += OnTrayMouseClick;
@@ -62,10 +63,10 @@ namespace TrayDisplays
             StartUpdateCheck();
         }
 
-        // Cherche une nouvelle release en arrière-plan ; les dialogues reviennent sur le thread UI.
+        // Looks for a newer release in the background; dialogs come back to the UI thread.
         private void StartUpdateCheck()
         {
-            // Créé par les contrôles WinForms ci-dessus.
+            // Created by the WinForms controls above.
             SynchronizationContext ui = SynchronizationContext.Current;
             Thread worker = new Thread(delegate()
             {
@@ -74,7 +75,7 @@ namespace TrayDisplays
                 Version current = Updater.CurrentVersion;
                 if (current == new Version(0, 0, 0))
                 {
-                    return; // build local : ne pas le remplacer par une release
+                    return; // local build: do not replace it with a release
                 }
 
                 UpdateInfo update;
@@ -84,7 +85,7 @@ namespace TrayDisplays
                 }
                 catch (Exception)
                 {
-                    return; // hors ligne ou GitHub indisponible : silencieux au démarrage
+                    return; // offline or GitHub unavailable: stay silent at startup
                 }
                 if (update != null)
                 {
@@ -97,12 +98,10 @@ namespace TrayDisplays
 
         private void OfferUpdate(UpdateInfo update)
         {
-            string question = string.Format(
-                "La version {0} est disponible (version actuelle : {1}).\n\nL'installer et redémarrer l'application ?",
-                update.Version, Updater.CurrentVersion);
+            string question = L.T("update.available", update.Version, Updater.CurrentVersion);
             if (Ask(question, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
-                return; // reproposée au prochain démarrage
+                return; // offered again at the next start
             }
 
             SynchronizationContext ui = SynchronizationContext.Current;
@@ -119,20 +118,20 @@ namespace TrayDisplays
                 }
                 ui.Post(delegate { RestartRequested = true; Quit(); }, null);
             });
-            // Thread de premier plan : quitter pendant l'installation ne doit pas l'interrompre.
+            // Foreground thread: quitting during the installation must not interrupt it.
             worker.Start();
         }
 
         private void ReportUpdateFailure(string error)
         {
-            string question = "Mise à jour impossible : " + error + "\n\nOuvrir la page de téléchargement ?";
+            string question = L.T("update.failed", error);
             if (Ask(question, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
             {
                 System.Diagnostics.Process.Start(Updater.ReleasesPage);
             }
         }
 
-        // Sans fenêtre propriétaire au premier plan, le dialogue peut s'ouvrir derrière les autres.
+        // Without a topmost owner window, the dialog may open behind the others.
         private static DialogResult Ask(string text, MessageBoxButtons buttons, MessageBoxIcon icon)
         {
             using (Form owner = new Form())
@@ -150,7 +149,7 @@ namespace TrayDisplays
             }
         }
 
-        // Relit la configuration et, si elle a changé, redessine l'icône / le menu.
+        // Reads the configuration again and, if it changed, redraws the icon and the menu.
         public void Rebuild()
         {
             string status = null;
@@ -160,7 +159,7 @@ namespace TrayDisplays
             }
             catch (Exception ex)
             {
-                status = "Relecture des écrans impossible : " + ex.Message;
+                status = L.T("status.refreshFailed", ex.Message);
             }
 
             string signature = BuildSignature();
@@ -201,7 +200,7 @@ namespace TrayDisplays
         {
             _menu.Items.Clear();
 
-            _menu.Items.Add(MenuItem("Afficher les écrans", delegate { _popup.ToggleVisibility(); }));
+            _menu.Items.Add(MenuItem(L.T("menu.show"), delegate { _popup.ToggleVisibility(); }));
             _menu.Items.Add(new ToolStripSeparator());
 
             foreach (Screen s in _state.Screens)
@@ -209,7 +208,7 @@ namespace TrayDisplays
                 Screen captured = s;
                 string text = captured.Enabled
                     ? string.Format("{0} · {1}", captured.Title, captured.SizeText)
-                    : string.Format("{0} · coupé", captured.Title);
+                    : L.T("menu.off", captured.Title);
                 ToolStripMenuItem item = MenuItem(text, delegate { Report(_state.Toggle(captured)); });
                 item.Checked = captured.Enabled;
                 _menu.Items.Add(item);
@@ -221,21 +220,52 @@ namespace TrayDisplays
                 if (!s.Enabled) continue;
                 Screen captured = s;
                 ToolStripMenuItem item = MenuItem(
-                    string.Format("Écran principal : {0}", captured.Title),
+                    L.T("menu.primary", captured.Title),
                     delegate { Report(_state.SetPrimary(captured)); });
                 item.Checked = captured.IsPrimary;
                 _menu.Items.Add(item);
             }
 
-            // Toujours proposé : après un redémarrage de l'application, les écrans déjà coupés
-            // ne sont plus connus, mais cette commande les réactive quand même.
-            _menu.Items.Add(MenuItem("Réactiver tous les écrans", delegate { Report(_state.RestoreAll()); }));
+            // Always offered: after the application restarts, displays that were already off
+            // are unknown, but this command still turns them back on.
+            _menu.Items.Add(MenuItem(L.T("menu.restoreAll"), delegate { Report(_state.RestoreAll()); }));
 
             _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(LanguageMenu());
             ToolStripMenuItem version = new ToolStripMenuItem("Tray Displays " + Updater.VersionLabel);
             version.Enabled = false;
             _menu.Items.Add(version);
-            _menu.Items.Add(MenuItem("Quitter", delegate { Quit(); }));
+            _menu.Items.Add(MenuItem(L.T("menu.quit"), delegate { Quit(); }));
+        }
+
+        private ToolStripMenuItem LanguageMenu()
+        {
+            ToolStripMenuItem menu = new ToolStripMenuItem(L.T("menu.language"));
+            ToolStripDropDownMenu dropDown = (ToolStripDropDownMenu)menu.DropDown;
+            dropDown.ShowImageMargin = false;
+            dropDown.ShowCheckMargin = true;
+
+            AddLanguage(menu, L.Auto, L.T("menu.languageAuto"));
+            for (int i = 0; i < L.Codes.Length; i++)
+            {
+                AddLanguage(menu, L.Codes[i], L.Names[i]);
+            }
+            return menu;
+        }
+
+        private void AddLanguage(ToolStripMenuItem menu, string code, string name)
+        {
+            ToolStripMenuItem item = MenuItem(name, delegate { ChangeLanguage(code); });
+            item.Checked = L.Setting == code;
+            menu.DropDownItems.Add(item);
+        }
+
+        private void ChangeLanguage(string code)
+        {
+            L.Save(code);
+            _icon.Text = L.T("tray.tooltip");
+            _signature = null; // forces the menu to be rebuilt
+            Rebuild();
         }
 
         private static ToolStripMenuItem MenuItem(string text, EventHandler handler)
@@ -245,7 +275,7 @@ namespace TrayDisplays
             return item;
         }
 
-        // Dessine l'icône : reproduit le layout des écrans (coupés = pointillés).
+        // Draws the icon: mirrors the display layout (dashed = turned off).
         private void RebuildIcon()
         {
             Bitmap bmp = new Bitmap(IconSize, IconSize);
@@ -283,7 +313,7 @@ namespace TrayDisplays
                         }
                         if (s.IsPrimary)
                         {
-                            // petit carré d'angle : repère de l'écran principal
+                            // small corner square: marks the main display
                             using (SolidBrush accent = new SolidBrush(IconPrimary))
                             {
                                 g.FillRectangle(accent, r.X + 1, r.Y + 1, 3, 3);
@@ -326,7 +356,7 @@ namespace TrayDisplays
             }
         }
 
-        // Affiche une erreur dans le panneau ; après une action réussie on relit l'état.
+        // Shows an error in the panel; the state is read again after each action.
         private void Report(string error)
         {
             if (error != null)
@@ -360,8 +390,8 @@ namespace TrayDisplays
         }
     }
 
-    // Filtre de messages : WM_DISPLAYCHANGE est broadcast à toutes les fenêtres,
-    // donc le loop applicatif le voit sans fenêtre dédiée.
+    // Message filter: WM_DISPLAYCHANGE is broadcast to every window,
+    // so the application loop sees it without a dedicated window.
     internal sealed class DisplayFilter : IMessageFilter
     {
         private readonly TrayApp _app;
@@ -377,7 +407,7 @@ namespace TrayDisplays
             {
                 _app.Rebuild();
             }
-            return false; // le message continue vers les fenêtres
+            return false; // the message goes on to the windows
         }
     }
 }

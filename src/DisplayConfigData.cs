@@ -4,8 +4,8 @@ using System.Runtime.InteropServices;
 
 namespace TrayDisplays
 {
-    // Configuration DISPLAYCONFIG dans des buffers bruts (little-endian).
-    // paths : PathCount * 72 octets, modes : ModeCount * 64 octets.
+    // DISPLAYCONFIG configuration in raw (little-endian) buffers.
+    // paths: PathCount * 72 bytes, modes: ModeCount * 64 bytes.
     internal sealed class DisplayConfigData
     {
         private readonly byte[] _paths;
@@ -31,7 +31,7 @@ namespace TrayDisplays
                 this.ModeCount);
         }
 
-        // --- lecture ---
+        // --- reading ---
 
         public uint PathFlags(int i)
         {
@@ -58,7 +58,7 @@ namespace TrayDisplays
             return ReadInt(this._paths, i * Native.PathSize + Native.PathTgt + Native.TgtId);
         }
 
-        // Identifiants stables d'une sortie (target) / d'une source : LUID de l'adaptateur + id.
+        // Stable identifiers of an output (target) / a source: adapter LUID + id.
         public string PathTargetKey(int i)
         {
             int tgt = i * Native.PathSize + Native.PathTgt;
@@ -73,29 +73,29 @@ namespace TrayDisplays
                 ReadU32(this._paths, src + Native.SrcAdapterId), ReadU32(this._paths, src + Native.SrcId));
         }
 
-        // high 16 bits de src.modeInfoIdx -> index du mode source
+        // high 16 bits of src.modeInfoIdx -> source mode index
         public int SourceModeIndex(int i)
         {
             uint v = ReadU32(this._paths, i * Native.PathSize + Native.PathSrc + Native.SrcModeInfoIdx);
             return (int)((v >> 16) & 0xFFFF);
         }
 
-        // high 16 bits de tgt.modeInfoIdx -> index du mode target
+        // high 16 bits of tgt.modeInfoIdx -> target mode index
         public int TargetModeIndex(int i)
         {
             uint v = ReadU32(this._paths, i * Native.PathSize + Native.PathTgt + Native.TgtModeInfoIdx);
             return (int)((v >> 16) & 0xFFFF);
         }
 
-        // low 16 bits de tgt.modeInfoIdx -> index du mode desktop
+        // low 16 bits of tgt.modeInfoIdx -> desktop mode index
         public int DesktopModeIndex(int i)
         {
             uint v = ReadU32(this._paths, i * Native.PathSize + Native.PathTgt + Native.TgtModeInfoIdx);
             return (int)(v & 0xFFFF);
         }
 
-        // Nom du modèle de moniteur (EDID) via DisplayConfigGetDeviceInfo ; null si indisponible.
-        // Paquet : header {type=2, size=420, adapterId LUID@8, id@16}, nom UTF-16 de 64 car. @36.
+        // Monitor model name (EDID) through DisplayConfigGetDeviceInfo; null if unavailable.
+        // Packet: header {type=2, size=420, adapterId LUID@8, id@16}, 64-char UTF-16 name @36.
         public string TargetFriendlyName(int i)
         {
             const int packetSize = 420;
@@ -186,7 +186,7 @@ namespace TrayDisplays
             return (int)Math.Round((double)num / (double)den);
         }
 
-        // --- écriture ---
+        // --- writing ---
 
         public void SetPathFlags(int i, uint flags)
         {
@@ -199,10 +199,10 @@ namespace TrayDisplays
             WriteU32(this._modes, m * Native.ModeSize + Native.SmPosY, (uint)p.Y);
         }
 
-        // Copie de la configuration avec, en plus, le chemin `path` de `from` activé sans mode
-        // (index invalides) : avec SDC_ALLOW_CHANGES, Windows lui choisit mode et position.
-        // En mode « virtual mode aware », le chemin doit avoir son propre groupe de clonage
-        // (low16 de src.modeInfoIdx), sinon SetDisplayConfig renvoie ERROR_INVALID_PARAMETER.
+        // Copy of the configuration with, in addition, path `path` of `from` activated without a mode
+        // (invalid indices): with SDC_ALLOW_CHANGES, Windows chooses its mode and position.
+        // In virtual mode aware mode, the path must have its own clone group
+        // (low16 of src.modeInfoIdx), otherwise SetDisplayConfig returns ERROR_INVALID_PARAMETER.
         public DisplayConfigData WithActivatedPath(DisplayConfigData from, int path)
         {
             int cloneGroup = 0;
@@ -227,7 +227,7 @@ namespace TrayDisplays
             return cfg;
         }
 
-        // Déplace toutes les sources de -origin : l'écran qui était en `origin` passe en (0,0).
+        // Moves every source by -origin: the display that was at `origin` goes to (0,0).
         public void ShiftSources(Point origin)
         {
             for (int m = 0; m < this.ModeCount; m++)
@@ -238,7 +238,7 @@ namespace TrayDisplays
             }
         }
 
-        // --- requête / application ---
+        // --- query / apply ---
 
         public static DisplayConfigData Query(uint flags)
         {
@@ -247,7 +247,7 @@ namespace TrayDisplays
             uint hr = Native.GetDisplayConfigBufferSizes(flags, out numPaths, out numModes);
             if (hr != Native.ErrorSuccess)
             {
-                throw new DisplayApiException("QueryDisplayConfig (size) a échoué", hr);
+                throw new DisplayApiException(L.T("error.queryFailed") + " (size)", hr);
             }
 
             byte[] paths = new byte[numPaths * Native.PathSize];
@@ -261,7 +261,7 @@ namespace TrayDisplays
                     flags, ref numPaths, ph.AddrOfPinnedObject(), ref numModes, mh.AddrOfPinnedObject(), IntPtr.Zero);
                 if (hr != Native.ErrorSuccess)
                 {
-                    throw new DisplayApiException("QueryDisplayConfig a échoué", hr);
+                    throw new DisplayApiException(L.T("error.queryFailed"), hr);
                 }
             }
             finally
@@ -273,7 +273,7 @@ namespace TrayDisplays
             return new DisplayConfigData(paths, modes, (int)numPaths, (int)numModes);
         }
 
-        // flags doivent contenir SDC_USE_SUPPLIED et (SDC_VALIDATE ou SDC_APPLY), jamais les deux.
+        // flags must contain SDC_USE_SUPPLIED and (SDC_VALIDATE or SDC_APPLY), never both.
         public uint Apply(uint flags)
         {
             GCHandle ph = GCHandle.Alloc(this._paths, GCHandleType.Pinned);
@@ -287,8 +287,8 @@ namespace TrayDisplays
                     mh.AddrOfPinnedObject(),
                     flags,
                     IntPtr.Zero);
-                // NOTE : SetDisplayConfig peut réécrire les buffers en place ; ils ne sont réutilisés
-                // que si l'appel réussit, et un Refresh() recapturé ensuite.
+                // NOTE: SetDisplayConfig may rewrite the buffers in place; they are only reused
+                // if the call succeeds, and a Refresh() captures them again afterwards.
             }
             finally
             {
@@ -297,21 +297,21 @@ namespace TrayDisplays
             }
         }
 
-        // Codes WIN32 attendus pour Query/SetDisplayConfig.
+        // WIN32 codes expected from Query/SetDisplayConfig.
         public static string DescribeError(uint hr)
         {
             switch (hr)
             {
                 case 0: return "OK";
-                case 2: return "ERROR_NOT_FOUND (2) : aucun écran correspondant";
-                case 31: return "ERROR_GEN_FAILURE (31) : le pilote a refusé la configuration";
-                case 50: return "ERROR_NOT_SUPPORTED (50) : opération non supportée";
-                case 87: return "ERROR_INVALID_PARAMETER (87) : configuration invalide";
+                case 2: return "ERROR_NOT_FOUND (2): " + L.T("win.notFound");
+                case 31: return "ERROR_GEN_FAILURE (31): " + L.T("win.genFailure");
+                case 50: return "ERROR_NOT_SUPPORTED (50): " + L.T("win.notSupported");
+                case 87: return "ERROR_INVALID_PARAMETER (87): " + L.T("win.invalidParameter");
                 case 120: return "ERROR_CALL_NOT_IMPLEMENTED (120)";
-                case 122: return "ERROR_INSUFFICIENT_BUFFER (122) : buffer trop petit";
-                case 259: return "ERROR_NO_MORE_ITEMS (259) : rien à modifier";
+                case 122: return "ERROR_INSUFFICIENT_BUFFER (122): " + L.T("win.smallBuffer");
+                case 259: return "ERROR_NO_MORE_ITEMS (259): " + L.T("win.noMoreItems");
                 case 5: return "ERROR_ACCESS_DENIED (5)";
-                default: return string.Format("Erreur Windows {0}", hr);
+                default: return L.T("win.other", hr);
             }
         }
 

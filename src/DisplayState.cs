@@ -7,17 +7,17 @@ namespace TrayDisplays
 {
     internal sealed class Screen
     {
-        public string DeviceName;          // \\.\DISPLAY2 (null si l'écran est coupé : plus de moniteur)
-        public int Number;                 // n° de \\.\DISPLAYn, 0 si inconnu (écran coupé)
-        public string Name;                // nom amical du moniteur
-        public Rectangle Bounds;           // pixels physiques dans le bureau virtuel
+        public string DeviceName;          // \\.\DISPLAY2 (null when turned off: no monitor anymore)
+        public int Number;                 // n of \\.\DISPLAYn, 0 if unknown (turned off)
+        public string Name;                // friendly monitor name
+        public Rectangle Bounds;           // physical pixels in the virtual desktop
         public int Width;
         public int Height;
         public int RefreshHz;
         public bool IsPrimary;
         public bool Enabled;
-        public int[] BaselinePaths = new int[0];   // indices des paths du snapshot « tout actif »
-        public string DetachedTarget;      // sortie d'un écran branché mais éteint, absent du snapshot
+        public int[] BaselinePaths = new int[0];   // path indices in the "everything on" snapshot
+        public string DetachedTarget;      // output of a plugged but dark display, not in the snapshot
 
         public string SizeText
         {
@@ -38,7 +38,7 @@ namespace TrayDisplays
                 string name = string.IsNullOrEmpty(this.Name) ? this.DeviceName : this.Name;
                 if (string.IsNullOrEmpty(name))
                 {
-                    name = "Écran";
+                    name = L.T("screen.unnamed");
                 }
                 return name;
             }
@@ -47,7 +47,7 @@ namespace TrayDisplays
         public override string ToString()
         {
             return string.Format("{0} {1} {2}{3}", this.Title, this.SizeText, this.Bounds.Location,
-                this.Enabled ? "" : " (coupé)");
+                this.Enabled ? "" : " (off)");
         }
     }
 
@@ -58,16 +58,16 @@ namespace TrayDisplays
         public bool IsPrimary;
     }
 
-    // État des écrans + opérations (couper / réactiver / écran principal).
-    // Le « snapshot » (_baseline) est la configuration avec tous les écrans actifs : c'est la
-    // référence à partir de laquelle les flags des chemins sont recréés pour chaque bascule.
+    // Display state + operations (turn off / on / main display).
+    // The snapshot (_baseline) is the configuration with every display on: the reference
+    // from which the path flags are rebuilt at each toggle.
     internal sealed class DisplayState
     {
         private readonly List<Screen> _screens = new List<Screen>();
         private DisplayConfigData _baseline;
         private HashSet<int> _mappedPaths = new HashSet<int>();
 
-        // Délégué conservé pour éviter la collecte du GC pendant EnumDisplayMonitors.
+        // Delegate kept alive so the GC does not collect it during EnumDisplayMonitors.
         private Native.MonitorEnumProc _callback;
 
         public List<Screen> Screens
@@ -110,8 +110,8 @@ namespace TrayDisplays
             }
         }
 
-        // Zone englobant tous les écrans, coupés compris : c'est elle qui sert à dessiner la
-        // disposition (icône et panneau), sinon les écrans coupés sortiraient du cadre.
+        // Area covering every display, turned off ones included: used to draw the layout
+        // (icon and panel), otherwise those would fall outside the frame.
         public Rectangle DesktopBounds
         {
             get
@@ -144,17 +144,17 @@ namespace TrayDisplays
             foreach (MonitorEntry m in monitors)
             {
                 livePositions.Add(m.Bounds.Location);
-                // Un moniteur actif sans chemin au même endroit dans le snapshot : la disposition
-                // a changé hors de l'application (écran principal, hot-plug...), le snapshot est périmé.
+                // An active monitor with no path at the same place in the snapshot: the layout changed
+                // outside the application (main display, hot-plug...), the snapshot is stale.
                 if (!baselineGroups.ContainsKey(m.Bounds.Location))
                 {
                     baselineStale = true;
                 }
             }
 
-            // Rien n'est coupé (ou le snapshot est périmé) : le snapshot courant devient la nouvelle
-            // référence, avant de chercher les écrans coupés, sinon d'anciennes positions
-            // apparaîtraient comme des écrans « coupés » fantômes.
+            // Nothing is off (or the snapshot is stale): the current configuration becomes the new
+            // reference before looking for turned off displays, otherwise old positions would show
+            // up as phantom "off" displays.
             if (monitors.Count > 0 && (baselineStale || baselineGroups.Count == monitors.Count))
             {
                 this._baseline = active.Clone();
@@ -163,7 +163,7 @@ namespace TrayDisplays
 
             List<Screen> screens = new List<Screen>();
 
-            // Écrans actifs : présents dans la liste des moniteurs.
+            // Active displays: present in the monitor list.
             foreach (MonitorEntry m in monitors)
             {
                 Screen s = new Screen();
@@ -174,7 +174,7 @@ namespace TrayDisplays
                 s.Width = m.Bounds.Width;
                 s.Height = m.Bounds.Height;
 
-                // Infos (résolution /Hz/nom du moniteur) via les chemins actifs.
+                // Details (resolution, Hz, monitor name) from the active paths.
                 for (int i = 0; i < active.PathCount; i++)
                 {
                     if (!active.PathIsActive(i)) continue;
@@ -214,7 +214,7 @@ namespace TrayDisplays
                 screens.Add(s);
             }
 
-            // Écrans coupés : présents dans le snapshot mais plus dans la liste des moniteurs.
+            // Turned off displays: in the snapshot but no longer in the monitor list.
             foreach (KeyValuePair<Point, List<int>> kv in baselineGroups)
             {
                 if (livePositions.Contains(kv.Key)) continue;
@@ -252,9 +252,9 @@ namespace TrayDisplays
                 screens.Add(s);
             }
 
-            // Écrans branchés mais éteints et absents du snapshot (coupés avant le lancement de
-            // l'application) : sorties disponibles sans chemin actif. Leur taille est inconnue tant
-            // qu'ils sont éteints ; ils sont dessinés à droite de la disposition.
+            // Plugged but dark displays missing from the snapshot (turned off before the application
+            // started): available outputs without an active path. Their size is unknown while dark;
+            // they are drawn to the right of the layout.
             DisplayConfigData all = DisplayConfigData.Query(Native.QdcAllPaths | Native.QdcVirtualModeAware);
             HashSet<string> known = TargetKeys(active);
             known.UnionWith(TargetKeys(this._baseline));
@@ -292,8 +292,8 @@ namespace TrayDisplays
             _screens.AddRange(screens);
         }
 
-        // Coupe ou réactive un écran en jouant uniquement sur le flag DISPLAYCONFIG_PATH_ACTIVE
-        // des chemins du snapshot (les modes sont conservés tels quels).
+        // Turns a display off or on by changing only the DISPLAYCONFIG_PATH_ACTIVE flag of the
+        // snapshot paths (modes are kept as they are).
         public string Toggle(Screen target)
         {
             if (!target.Enabled && target.DetachedTarget != null)
@@ -309,7 +309,7 @@ namespace TrayDisplays
             return ApplyPathFlags(activePaths, true);
         }
 
-        // Même calcul que Toggle, mais validation seule (SDC_VALIDATE) : rien n'est appliqué.
+        // Same computation as Toggle, but validation only (SDC_VALIDATE): nothing is applied.
         public string ValidateToggle(Screen target)
         {
             if (!target.Enabled && target.DetachedTarget != null)
@@ -338,14 +338,14 @@ namespace TrayDisplays
                 }
                 if (activePaths.Count == 0)
                 {
-                    return "Impossible de couper tous les écrans : au moins un doit rester actif.";
+                    return L.T("error.lastDisplay");
                 }
                 return null;
             }
 
             if (target.BaselinePaths.Length == 0)
             {
-                return "Aucun chemin connu pour cet écran : utilisez « Réactiver tous les écrans ».";
+                return L.T("error.noPath");
             }
 
             foreach (Screen s in _screens)
@@ -357,10 +357,10 @@ namespace TrayDisplays
             return null;
         }
 
-        // Réactive tous les écrans. Les écrans coupés depuis cette session retrouvent exactement
-        // leurs chemins du snapshot (déterministe), puis les écrans éteints inconnus du snapshot
-        // reçoivent un chemin un par un. En cas d'échec, ou si rien n'est coupé, repli sur
-        // SDC_TOPOLOGY_EXTEND, où Windows choisit seul ce qu'il rallume.
+        // Turns every display back on. Displays turned off during this session get exactly their
+        // snapshot paths back (deterministic), then dark displays unknown to the snapshot get a
+        // path one by one. On failure, or if nothing is off, fall back to SDC_TOPOLOGY_EXTEND,
+        // where Windows alone chooses what to turn on.
         public string RestoreAll()
         {
             if (!this.HasDisabled)
@@ -378,7 +378,7 @@ namespace TrayDisplays
                 return RestoreByTopology();
             }
 
-            // Chaque activation relance Refresh() : on reprend la liste à jour à chaque tour.
+            // Each activation calls Refresh(): take the up-to-date list at each turn.
             for (int attempt = 0; attempt < 8; attempt++)
             {
                 Screen detached = null;
@@ -404,47 +404,46 @@ namespace TrayDisplays
                 Native.SdcTopologyExtend | Native.SdcValidate, IntPtr.Zero);
             if (validate != Native.ErrorSuccess)
             {
-                return "Validation refusée : " + DescribeWinError(validate);
+                return L.T("error.validationRefused", DescribeWinError(validate));
             }
             uint apply = Native.SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero,
                 Native.SdcTopologyExtend | Native.SdcApply, IntPtr.Zero);
             if (apply != Native.ErrorSuccess)
             {
-                return "Application refusée : " + DescribeWinError(apply);
+                return L.T("error.applyRefused", DescribeWinError(apply));
             }
             this.Refresh();
             return null;
         }
 
-        // Définit `target` comme écran principal : sa position devient (0,0) et les autres
-        // moniteurs gardent le même décalage relatif, via ChangeDisplaySettingsExW.
+        // Makes `target` the main display: its position becomes (0,0) and the other monitors
+        // keep the same relative offset, through SetDisplayConfig.
         public string SetPrimary(Screen target)
         {
             if (!target.Enabled)
             {
-                return "Réactivez d'abord cet écran avant de le définir comme principal.";
+                return L.T("error.enableBeforePrimary");
             }
             if (target.IsPrimary && target.Bounds.Left == 0 && target.Bounds.Top == 0)
             {
-                return null; // déjà principal
+                return null; // already the main display
             }
 
             return ApplyPrimary(target, true);
         }
 
-        // Validation seule du changement d'écran principal (SDC_VALIDATE) : rien n'est appliqué.
+        // Validation only of a main display change (SDC_VALIDATE): nothing is applied.
         public string ValidatePrimary(Screen target)
         {
             if (!target.Enabled)
             {
-                return "Réactivez d'abord cet écran avant de le définir comme principal.";
+                return L.T("error.enableBeforePrimary");
             }
             return ApplyPrimary(target, false);
         }
 
-        // L'écran principal est celui dont la source est en (0,0) : on décale toutes les sources
-        // actives de la position de `target`, en une seule configuration (pas de chevauchement
-        // intermédiaire).
+        // The main display is the one whose source is at (0,0): every active source is shifted by
+        // the position of `target`, in a single configuration (no intermediate overlap).
         private string ApplyPrimary(Screen target, bool apply)
         {
             DisplayConfigData cfg = DisplayConfigData.Query(Native.QdcOnlyActivePaths | Native.QdcVirtualModeAware);
@@ -456,7 +455,7 @@ namespace TrayDisplays
             uint hr = cfg.Apply(baseFlags | Native.SdcValidate);
             if (hr != Native.ErrorSuccess)
             {
-                return "Validation refusée : " + DisplayConfigData.DescribeError(hr);
+                return L.T("error.validationRefused", DisplayConfigData.DescribeError(hr));
             }
             if (!apply)
             {
@@ -466,10 +465,10 @@ namespace TrayDisplays
             hr = cfg.Apply(baseFlags | Native.SdcApply | Native.SdcSaveToDatabase);
             if (hr != Native.ErrorSuccess)
             {
-                return "Application refusée : " + DisplayConfigData.DescribeError(hr);
+                return L.T("error.applyRefused", DisplayConfigData.DescribeError(hr));
             }
 
-            // Le snapshot est indexé par position : il suit le même décalage que les écrans actifs.
+            // The snapshot is indexed by position: it follows the same shift as the active displays.
             if (this._baseline != null)
             {
                 this._baseline.ShiftSources(target.Bounds.Location);
@@ -478,9 +477,9 @@ namespace TrayDisplays
             return null;
         }
 
-        // Position la plus proche de `proposed` où `target` touche un autre écran actif par un bord,
-        // sans chevaucher personne ; les bords alignés à `tolerance` près s'aimantent.
-        // Renvoie la position actuelle si aucune place n'est possible.
+        // Position closest to `proposed` where `target` touches another active display by an edge,
+        // without overlapping any; edges aligned within `tolerance` snap together.
+        // Returns the current position if there is no possible spot.
         public Point SnapPosition(Screen target, Point proposed, int tolerance)
         {
             List<Rectangle> others = new List<Rectangle>();
@@ -495,12 +494,12 @@ namespace TrayDisplays
             List<Point> candidates = new List<Point>();
             foreach (Rectangle o in others)
             {
-                // À gauche / à droite de `o` : y libre tant que les bords se recouvrent.
+                // Left / right of `o`: y is free as long as the edges overlap.
                 int y = Align(Clamp(proposed.Y, o.Top - size.Height + 1, o.Bottom - 1),
                     size.Height, o.Top, o.Bottom, tolerance);
                 candidates.Add(new Point(o.Left - size.Width, y));
                 candidates.Add(new Point(o.Right, y));
-                // Au-dessus / en dessous : x libre.
+                // Above / below: x is free.
                 int x = Align(Clamp(proposed.X, o.Left - size.Width + 1, o.Right - 1),
                     size.Width, o.Left, o.Right, tolerance);
                 candidates.Add(new Point(x, o.Top - size.Height));
@@ -532,7 +531,7 @@ namespace TrayDisplays
             return Math.Max(min, Math.Min(max, value));
         }
 
-        // Aligne le début (start) ou la fin (end) du segment de longueur `length` qui commence en `value`.
+        // Aligns the start or the end of the segment of length `length` that begins at `value`.
         private static int Align(int value, int length, int start, int end, int tolerance)
         {
             if (Math.Abs(value - start) <= tolerance) return start;
@@ -540,14 +539,14 @@ namespace TrayDisplays
             return value;
         }
 
-        // Déplace `target` en `location` (coordonnées du bureau). L'écran principal reste en (0,0) :
-        // si c'est lui qu'on déplace, ce sont les autres qui bougent d'autant en sens inverse.
+        // Moves `target` to `location` (desktop coordinates). The main display stays at (0,0):
+        // when it is the one moved, the others move by the same amount in the opposite direction.
         public string MoveScreen(Screen target, Point location)
         {
             return ApplyMove(target, location, true);
         }
 
-        // Validation seule du déplacement (SDC_VALIDATE) : rien n'est appliqué.
+        // Validation only of a move (SDC_VALIDATE): nothing is applied.
         public string ValidateMove(Screen target, Point location)
         {
             return ApplyMove(target, location, false);
@@ -557,7 +556,7 @@ namespace TrayDisplays
         {
             if (!target.Enabled)
             {
-                return "Réactivez d'abord cet écran avant de le déplacer.";
+                return L.T("error.enableBeforeMove");
             }
             Point from = target.Bounds.Location;
             if (location == from)
@@ -568,7 +567,7 @@ namespace TrayDisplays
             DisplayConfigData cfg = DisplayConfigData.Query(Native.QdcOnlyActivePaths | Native.QdcVirtualModeAware);
             if (!MoveSource(cfg, from, location))
             {
-                return "Écran introuvable dans la configuration active.";
+                return L.T("error.notInConfig");
             }
             Point shift = target.IsPrimary ? location : Point.Empty;
             cfg.ShiftSources(shift);
@@ -579,7 +578,7 @@ namespace TrayDisplays
             uint hr = cfg.Apply(baseFlags | Native.SdcValidate);
             if (hr != Native.ErrorSuccess)
             {
-                return "Validation refusée : " + DisplayConfigData.DescribeError(hr);
+                return L.T("error.validationRefused", DisplayConfigData.DescribeError(hr));
             }
             if (!apply)
             {
@@ -588,10 +587,10 @@ namespace TrayDisplays
             hr = cfg.Apply(baseFlags | Native.SdcApply | Native.SdcSaveToDatabase);
             if (hr != Native.ErrorSuccess)
             {
-                return "Application refusée : " + DisplayConfigData.DescribeError(hr);
+                return L.T("error.applyRefused", DisplayConfigData.DescribeError(hr));
             }
 
-            // Le snapshot est indexé par position : il suit le même déplacement.
+            // The snapshot is indexed by position: it follows the same move.
             if (this._baseline != null)
             {
                 MoveSource(this._baseline, from, location);
@@ -613,8 +612,8 @@ namespace TrayDisplays
             return found;
         }
 
-        // Rallume un écran éteint absent du snapshot : un chemin libre vers sa sortie est ajouté à
-        // la configuration active, Windows lui choisit mode et position (SDC_ALLOW_CHANGES).
+        // Turns on a dark display missing from the snapshot: a free path to its output is added to
+        // the active configuration, Windows chooses its mode and position (SDC_ALLOW_CHANGES).
         private string EnableDetached(Screen target, bool apply)
         {
             DisplayConfigData active = DisplayConfigData.Query(Native.QdcOnlyActivePaths | Native.QdcVirtualModeAware);
@@ -622,7 +621,7 @@ namespace TrayDisplays
             int path;
             if (!FindDetachedPaths(all, TargetKeys(active), SourceKeys(active)).TryGetValue(target.DetachedTarget, out path))
             {
-                return "Cet écran n'est plus disponible (débranché ou sans source libre).";
+                return L.T("error.unavailable");
             }
             DisplayConfigData cfg = active.WithActivatedPath(all, path);
 
@@ -632,7 +631,7 @@ namespace TrayDisplays
             uint hr = cfg.Apply(baseFlags | Native.SdcValidate);
             if (hr != Native.ErrorSuccess)
             {
-                return "Validation refusée : " + DisplayConfigData.DescribeError(hr);
+                return L.T("error.validationRefused", DisplayConfigData.DescribeError(hr));
             }
             if (!apply)
             {
@@ -642,15 +641,15 @@ namespace TrayDisplays
             hr = cfg.Apply(baseFlags | Native.SdcApply | Native.SdcSaveToDatabase);
             if (hr != Native.ErrorSuccess)
             {
-                return "Application refusée : " + DisplayConfigData.DescribeError(hr);
+                return L.T("error.applyRefused", DisplayConfigData.DescribeError(hr));
             }
 
             this.Refresh();
             return null;
         }
 
-        // Pour chaque sortie disponible hors de `knownTargets`, un chemin inactif dont la source
-        // n'est pas déjà utilisée (clé de sortie -> index du chemin dans `all`).
+        // For each available output outside `knownTargets`, an inactive path whose source is not
+        // already used (output key -> path index in `all`).
         private static Dictionary<string, int> FindDetachedPaths(DisplayConfigData all,
             HashSet<string> knownTargets, HashSet<string> usedSources)
         {
@@ -687,7 +686,7 @@ namespace TrayDisplays
             return keys;
         }
 
-        // `apply=false` : validation seule (SDC_VALIDATE), aucune modification de la configuration.
+        // `apply=false`: validation only (SDC_VALIDATE), the configuration is not modified.
         private string ApplyPathFlags(HashSet<int> activePaths, bool apply)
         {
             DisplayConfigData cfg = this._baseline.Clone();
@@ -695,7 +694,7 @@ namespace TrayDisplays
             {
                 if (!this._mappedPaths.Contains(i))
                 {
-                    continue; // chemin non rattaché à un écran connu : on ne le touche pas
+                    continue; // path not tied to a known display: leave it alone
                 }
                 uint flags = cfg.PathFlags(i);
                 if (activePaths.Contains(i))
@@ -709,9 +708,9 @@ namespace TrayDisplays
                 cfg.SetPathFlags(i, flags);
             }
 
-            // Windows exige un écran actif en (0,0). Si l'écran principal est coupé, le premier
-            // écran restant devient principal : on décale toute la disposition (et la référence,
-            // pour que les positions restent cohérentes avec ce qui sera affiché).
+            // Windows requires an active display at (0,0). If the main display is turned off, the first
+            // remaining one becomes main: the whole layout is shifted (and the reference too, so that
+            // positions stay consistent with what will be shown).
             Point shift = Point.Empty;
             bool needShift = !HasActiveSourceAtOrigin(cfg);
             if (needShift)
@@ -726,17 +725,17 @@ namespace TrayDisplays
             uint hr = cfg.Apply(baseFlags | Native.SdcValidate);
             if (hr != Native.ErrorSuccess)
             {
-                return "Validation refusée : " + DisplayConfigData.DescribeError(hr);
+                return L.T("error.validationRefused", DisplayConfigData.DescribeError(hr));
             }
             if (!apply)
             {
-                return null; // validation seule : on s'arrête ici
+                return null; // validation only: stop here
             }
 
             hr = cfg.Apply(baseFlags | Native.SdcApply | Native.SdcSaveToDatabase);
             if (hr != Native.ErrorSuccess)
             {
-                return "Application refusée : " + DisplayConfigData.DescribeError(hr);
+                return L.T("error.applyRefused", DisplayConfigData.DescribeError(hr));
             }
 
             if (needShift)
@@ -778,8 +777,8 @@ namespace TrayDisplays
             return Point.Empty;
         }
 
-        // La position d'un écran sur le bureau est celle de son mode source (la « desktop image »
-        // décrit seulement la zone affichée, toujours à partir de (0,0)).
+        // The position of a display on the desktop is that of its source mode (the "desktop image"
+        // only describes the shown area, always starting at (0,0)).
         private static bool PathMatchesRect(DisplayConfigData cfg, int path, Rectangle rect)
         {
             int sm = cfg.SourceModeIndex(path);
@@ -792,13 +791,13 @@ namespace TrayDisplays
             return false;
         }
 
-        // Regroupe les paths actifs du snapshot par position source (des clones partagent la position).
+        // Groups the active snapshot paths by source position (clones share the position).
         private static Dictionary<Point, List<int>> BuildPathGroups(DisplayConfigData cfg)
         {
             Dictionary<Point, List<int>> groups = new Dictionary<Point, List<int>>();
             if (cfg == null)
             {
-                return groups; // pas encore de snapshot (premier Refresh)
+                return groups; // no snapshot yet (first Refresh)
             }
             for (int i = 0; i < cfg.PathCount; i++)
             {
@@ -835,8 +834,8 @@ namespace TrayDisplays
             return 0;
         }
 
-        // Repli si DisplayConfigGetDeviceInfo ne donne rien : description du moniteur d'après
-        // EnumDisplayDevicesW(\\.\DISPLAYn, j) (ex. « Generic PnP Monitor »).
+        // Fallback when DisplayConfigGetDeviceInfo returns nothing: monitor description from
+        // EnumDisplayDevicesW(\\.\DISPLAYn, j) (e.g. "Generic PnP Monitor").
         private static string MonitorFriendlyName(string monitorDevice)
         {
             DisplayDeviceW disp = new DisplayDeviceW();

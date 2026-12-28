@@ -7,9 +7,9 @@ using System.Windows.Forms;
 
 namespace TrayDisplays
 {
-    // Panneau sans bordure affiché près de la barre des tâches : dessine le layout des écrans
-    // (comme les Paramètres d'affichage) et permet de les réorganiser (glisser), de couper/réactiver
-    // un écran (double-clic) ou de définir l'écran principal (clic droit).
+    // Borderless panel shown near the taskbar: draws the display layout (like the Windows
+    // display settings) and lets you rearrange displays (drag), turn one off or on
+    // (double-click) or choose the main display (right-click).
     internal sealed class PopupForm : Form
     {
         private static readonly Color Background = Color.FromArgb(32, 36, 44);
@@ -27,14 +27,14 @@ namespace TrayDisplays
         private static readonly Color ButtonText = Color.FromArgb(226, 236, 246);
 
         private readonly DisplayState _state;
-        private readonly float _k;                 // facteur DPI (1.0 = 96 dpi)
+        private readonly float _k;                 // DPI factor (1.0 = 96 dpi)
         private readonly Font _titleFont;
         private readonly Font _smallFont;
         private readonly Font _numberFont;
         private readonly Font _boldFont;
 
         private Rectangle _screenArea;
-        private Rectangle _areaBox;                // place réservée aux écrans, fixe pendant un glisser
+        private Rectangle _areaBox;                // room reserved for the displays, fixed while dragging
         private Rectangle _desktop;
         private Rectangle _statusRect;
         private float _scale;
@@ -44,8 +44,8 @@ namespace TrayDisplays
         private HitZone _hover = null;
         private int _lastHideTick = 0;
 
-        // Glisser d'un écran : zone pressée, point de départ, échelle au départ et position
-        // (aimantée, en coordonnées du bureau) où l'écran serait déposé.
+        // Dragging a display: pressed zone, start point, scale at the start and (snapped) position,
+        // in desktop coordinates, where the display would be dropped.
         private HitZone _pressed = null;
         private Point _pressPoint;
         private float _pressScale;
@@ -66,7 +66,7 @@ namespace TrayDisplays
             {
                 _k = g.DpiY / 96.0f;
             }
-            // Tailles en points : GDI+ applique déjà le DPI, seules les distances en pixels sont mises à l'échelle.
+            // Sizes in points: GDI+ already applies the DPI, only pixel distances are scaled.
             this.Font = new Font("Segoe UI", 9.0f, FontStyle.Regular, GraphicsUnit.Point);
             _boldFont = new Font("Segoe UI", 9.0f, FontStyle.Bold, GraphicsUnit.Point);
             _titleFont = new Font("Segoe UI Semibold", 11.0f, FontStyle.Regular, GraphicsUnit.Point);
@@ -96,7 +96,7 @@ namespace TrayDisplays
         {
             if (_pressed != null)
             {
-                return; // pas de relecture pendant un glisser : la disposition est reconstruite au dépôt
+                return; // no refresh while dragging: the layout is rebuilt on drop
             }
             RebuildLayout();
             this.Invalidate();
@@ -116,8 +116,8 @@ namespace TrayDisplays
                 this.Hide();
                 return;
             }
-            // Cliquer sur l'icône alors que le panneau est ouvert le désactive (donc le ferme)
-            // juste avant ce clic : on ne le rouvre pas dans la foulée.
+            // Clicking the icon while the panel is open deactivates (hence closes) it just
+            // before this click: do not reopen it right away.
             if (Environment.TickCount - _lastHideTick < 300)
             {
                 return;
@@ -129,7 +129,7 @@ namespace TrayDisplays
             this.Invalidate();
         }
 
-        // Le panneau se ferme dès qu'il perd l'activation (clic ailleurs, comme les menus).
+        // The panel closes as soon as it loses activation (click elsewhere, like menus).
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
@@ -138,7 +138,7 @@ namespace TrayDisplays
             this.Hide();
         }
 
-        // Enregistre le rendu dans un PNG (option --screenshot, sans interaction).
+        // Saves the rendering to a PNG (--screenshot option, no interaction).
         public void SaveSnapshot(string path)
         {
             RebuildLayout();
@@ -161,7 +161,6 @@ namespace TrayDisplays
             int pad = S(16);
             int headerHeight = pad + _titleFont.Height + S(2) + _smallFont.Height + S(12);
             int buttonHeight = S(28);
-            int statusHeight = _smallFont.Height * 2 + S(2);
 
             _scale = Math.Min((float)S(340) / (float)_desktop.Width,
                               (float)S(170) / (float)_desktop.Height);
@@ -169,13 +168,22 @@ namespace TrayDisplays
             int areaHeight = (int)Math.Round(_desktop.Height * _scale);
 
             int width = Math.Max(S(300), Math.Min(S(560), areaWidth + 2 * pad));
+
+            // The hint wraps differently in each language: give it the height it needs.
+            int statusHeight = _smallFont.Height * 2 + S(2);
+            using (Graphics g = this.CreateGraphics())
+            {
+                float hintHeight = g.MeasureString(L.T("popup.hint"), _smallFont, width - 2 * pad,
+                    StringFormat.GenericTypographic).Height;
+                statusHeight = Math.Max(statusHeight, (int)Math.Ceiling(hintHeight) + S(2));
+            }
             int buttonTop = headerHeight + areaHeight + S(14);
             int height = buttonTop + buttonHeight + S(10) + statusHeight + pad - S(4);
 
             Size wanted = new Size(width, height);
             if (this.ClientSize != wanted)
             {
-                // Le panneau reste ancré par son coin bas-droit quand sa taille change.
+                // The panel stays anchored by its bottom-right corner when its size changes.
                 int right = this.Right;
                 int bottom = this.Bottom;
                 this.ClientSize = wanted;
@@ -213,7 +221,7 @@ namespace TrayDisplays
             }
         }
 
-        // Positionne le panneau en bas à droite, juste au-dessus de la barre des tâches.
+        // Places the panel at the bottom right, just above the taskbar.
         private void PositionNearTray()
         {
             IntPtr tray = Native.FindWindow("Shell_TrayWnd", null);
@@ -243,14 +251,14 @@ namespace TrayDisplays
                 zones.Add(new HitZone(r, s, HitKind.Screen));
             }
 
-            // Boutons alignés à droite : [Réactiver tout] [Fermer]
+            // Buttons aligned to the right: [All on] [Close]
             int x = this.ClientSize.Width - pad;
-            int closeWidth = TextWidth("Fermer") + S(24);
+            int closeWidth = TextWidth(L.T("popup.close")) + S(24);
             x -= closeWidth;
             zones.Add(new HitZone(new Rectangle(x, buttonTop, closeWidth, buttonHeight), null, HitKind.Close));
             if (_state.HasDisabled)
             {
-                int w = TextWidth("Réactiver tout") + S(24);
+                int w = TextWidth(L.T("popup.restoreAll")) + S(24);
                 x -= w + S(8);
                 zones.Add(new HitZone(new Rectangle(x, buttonTop, w, buttonHeight), null, HitKind.Restore));
             }
@@ -258,7 +266,7 @@ namespace TrayDisplays
             _zones = zones;
         }
 
-        // Rectangle d'un écran dans le panneau ; les écrans voisins gardent un petit écart visible.
+        // Rectangle of a display in the panel; neighbouring displays keep a small visible gap.
         private Rectangle ScreenToClient(Rectangle bounds)
         {
             int gap = Math.Max(1, S(2));
@@ -315,19 +323,19 @@ namespace TrayDisplays
             int pad = S(16);
             int enabled = _state.EnabledCount;
             string title = enabled == 0
-                ? "Aucun écran détecté"
-                : string.Format("{0} écran{1} connecté{1}", enabled, enabled > 1 ? "s" : "");
+                ? L.T("popup.none")
+                : L.T(enabled > 1 ? "popup.connectedMany" : "popup.connectedOne", enabled);
 
             string sub = "";
             Screen primary = _state.PrimaryScreen;
             if (primary != null)
             {
-                sub = "Principal : " + primary.Title;
+                sub = L.T("popup.main", primary.Title);
             }
             if (_state.DisabledCount > 0)
             {
                 sub += (sub.Length > 0 ? " · " : "") +
-                    string.Format("{0} coupé{1}", _state.DisabledCount, _state.DisabledCount > 1 ? "s" : "");
+                    L.T(_state.DisabledCount > 1 ? "popup.offMany" : "popup.offOne", _state.DisabledCount);
             }
 
             float w = this.ClientSize.Width - 2 * pad;
@@ -341,8 +349,8 @@ namespace TrayDisplays
             }
         }
 
-        // Les rectangles sont recalculés à partir des bornes : pendant un glisser, la vue est recadrée
-        // (UpdateDragView) et l'écran déplacé est dessiné en dernier, à sa position de dépôt.
+        // Rectangles are recomputed from the bounds: while dragging, the view is reframed
+        // (UpdateDragView) and the moved display is drawn last, at its drop position.
         private void DrawScreens(Graphics g)
         {
             foreach (HitZone zone in _zones)
@@ -398,7 +406,7 @@ namespace TrayDisplays
                 bool roomForDetails = r.Width >= S(90) && r.Height >= S(58);
                 if (!roomForDetails)
                 {
-                    // Trop petit : seul le numéro, centré.
+                    // Too small: only the number, centered.
                     using (StringFormat center = new StringFormat())
                     {
                         center.Alignment = StringAlignment.Center;
@@ -415,7 +423,7 @@ namespace TrayDisplays
                 g.DrawString(s.Title, _boldFont, mainBrush, new RectangleF(r.X + inset, y, textWidth, _boldFont.Height), f);
                 y += _boldFont.Height;
 
-                string detail = s.Enabled ? s.SizeText : "coupé";
+                string detail = s.Enabled ? s.SizeText : L.T("screen.off");
                 if (y + _smallFont.Height <= r.Bottom - S(2))
                 {
                     g.DrawString(detail, _smallFont, dimBrush, new RectangleF(r.X + inset, y, textWidth, _smallFont.Height), f);
@@ -423,7 +431,7 @@ namespace TrayDisplays
 
                 if (primary)
                 {
-                    // Pastille d'écran principal en haut à droite.
+                    // Main display dot, top right.
                     int d = S(8);
                     g.FillEllipse(accent, r.Right - inset - d, r.Y + S(10), d, d);
                 }
@@ -435,7 +443,7 @@ namespace TrayDisplays
             foreach (HitZone zone in _zones)
             {
                 if (zone.Kind == HitKind.Screen) continue;
-                string text = zone.Kind == HitKind.Restore ? "Réactiver tout" : "Fermer";
+                string text = L.T(zone.Kind == HitKind.Restore ? "popup.restoreAll" : "popup.close");
                 Rectangle r = zone.Rect;
 
                 using (GraphicsPath path = RoundedPath(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), S(4)))
@@ -448,7 +456,7 @@ namespace TrayDisplays
             }
         }
 
-        // À gauche de la rangée des boutons (alignés à droite).
+        // Left of the button row (the buttons are aligned to the right).
         private void DrawVersion(Graphics g)
         {
             Rectangle row = new Rectangle(_statusRect.X, _statusRect.Y - S(10) - S(28), _statusRect.Width, S(28));
@@ -459,7 +467,7 @@ namespace TrayDisplays
         private void DrawStatus(Graphics g)
         {
             bool isStatus = !string.IsNullOrEmpty(_status) && _statusUntil > DateTime.Now;
-            string text = isStatus ? _status : "Glisser : déplacer · Double-clic : couper / réactiver · Clic droit : écran principal";
+            string text = isStatus ? _status : L.T("popup.hint");
             using (SolidBrush brush = new SolidBrush(isStatus ? TextClr : DimText))
             using (StringFormat f = new StringFormat(StringFormat.GenericTypographic))
             {
@@ -507,8 +515,8 @@ namespace TrayDisplays
             return zone.Kind == HitKind.Screen && zone.Screen.Enabled && _state.EnabledCount > 1;
         }
 
-        // Recadre la vue sur les écrans fixes + l'écran à sa position de dépôt, dans la même place
-        // que le panneau réserve aux écrans : l'écran déplacé reste visible même hors du bureau actuel.
+        // Reframes the view on the fixed displays + the moved one at its drop position, within the room
+        // the panel reserves for displays: the moved one stays visible even outside the current desktop.
         private void UpdateDragView()
         {
             Rectangle view = new Rectangle(_dropLocation, _pressed.Screen.Bounds.Size);
@@ -551,7 +559,7 @@ namespace TrayDisplays
             if (_dropLocation != pressed.Screen.Bounds.Location)
             {
                 string err = _state.MoveScreen(pressed.Screen, _dropLocation);
-                SetStatus(err ?? string.Format("{0} déplacé.", pressed.Screen.Title));
+                SetStatus(err ?? L.T("status.moved", pressed.Screen.Title));
             }
             _hover = null;
             RebuildLayout();
@@ -585,14 +593,14 @@ namespace TrayDisplays
                     return;
                 case HitKind.Restore:
                     string restoreError = _state.RestoreAll();
-                    SetStatus(restoreError ?? "Tous les écrans réactivés.");
+                    SetStatus(restoreError ?? L.T("status.allOn"));
                     break;
                 case HitKind.Screen:
                     string err;
                     if (e.Button == MouseButtons.Right)
                     {
                         err = _state.SetPrimary(zone.Screen);
-                        SetStatus(err ?? string.Format("{0} est maintenant l'écran principal.", zone.Screen.Title));
+                        SetStatus(err ?? L.T("status.primary", zone.Screen.Title));
                     }
                     else if (e.Button != MouseButtons.Left)
                     {
@@ -603,11 +611,11 @@ namespace TrayDisplays
                         CancelDrag();
                         bool wasEnabled = zone.Screen.Enabled;
                         err = _state.Toggle(zone.Screen);
-                        SetStatus(err ?? string.Format("{0} {1}.", zone.Screen.Title, wasEnabled ? "coupé" : "réactivé"));
+                        SetStatus(err ?? L.T(wasEnabled ? "status.turnedOff" : "status.turnedOn", zone.Screen.Title));
                     }
                     else
                     {
-                        // Simple clic : début d'un éventuel glisser, rien n'est appliqué avant le dépôt.
+                        // Single click: possible start of a drag, nothing is applied before the drop.
                         if (CanDrag(zone))
                         {
                             _pressed = zone;
@@ -632,7 +640,7 @@ namespace TrayDisplays
             {
                 if (_dragging)
                 {
-                    CancelDrag(); // Échap pendant un glisser : l'écran revient à sa place
+                    CancelDrag(); // Escape while dragging: the display goes back to its place
                     return;
                 }
                 this.Hide();

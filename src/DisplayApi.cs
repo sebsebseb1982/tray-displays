@@ -3,11 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace TrayDisplays
 {
-    // P/Invoke + constantes Windows.
-    // Les tailles et offsets des structures DISPLAYCONFIG_* et DEVMODEW ont été vérifiés avec
-    // wingdi.h du SDK Windows 10 (10.0.18362.0) : SRC=20, TGT=48, PATH=72, MODE=64, DEVMODEW=220.
-    // Les structures sont lues/écrites dans des buffers bruts (little-endian) pour éviter toute
-    // dépendance au marshalling des unions C.
+    // Windows P/Invoke + constants.
+    // Sizes and offsets of the DISPLAYCONFIG_* and DEVMODEW structures were checked against
+    // wingdi.h from the Windows 10 SDK (10.0.18362.0): SRC=20, TGT=48, PATH=72, MODE=64, DEVMODEW=220.
+    // The structures are read and written in raw (little-endian) buffers to avoid relying
+    // on the marshalling of C unions.
     internal static class Native
     {
         // --- QueryDisplayConfig ---
@@ -31,7 +31,7 @@ namespace TrayDisplays
         public const uint SdcAllowPathOrderChanges = 0x00002000;
         public const uint SdcVirtualModeAware = 0x00008000;
 
-        // Flags d'un chemin (DISPLAYCONFIG_PATH_INFO.flags)
+        // Path flags (DISPLAYCONFIG_PATH_INFO.flags)
         public const uint PathActive = 0x00000001;
         public const uint PathSupportVirtualMode = 0x00000008;
 
@@ -40,10 +40,10 @@ namespace TrayDisplays
         public const uint ModeTypeTarget = 2;
         public const uint ModeTypeDesktop = 3;
 
-        // Indicateur « index invalide » dans modeInfoIdx (0xFFFF)
+        // "Invalid index" marker in modeInfoIdx (0xFFFF)
         public const uint InvalidModeIndex = 0xFFFF;
 
-        // adapterId est un LUID (8 octets) : id commence à l'offset 8.
+        // adapterId is a LUID (8 bytes): id starts at offset 8.
         // --- offsets DISPLAYCONFIG_PATH_SOURCE_INFO ---
         public const int SrcSize = 20;
         public const int SrcAdapterId = 0;
@@ -78,22 +78,22 @@ namespace TrayDisplays
         public const int ModeAdapterId = 8;
         public const int ModeUnion = 16;
 
-        // DISPLAYCONFIG_SOURCE_MODE (dans l'union)
+        // DISPLAYCONFIG_SOURCE_MODE (in the union)
         public const int SmWidth = ModeUnion + 0;
         public const int SmHeight = ModeUnion + 4;
         public const int SmStride = ModeUnion + 8;
         public const int SmPosX = ModeUnion + 12;
         public const int SmPosY = ModeUnion + 16;
 
-        // DISPLAYCONFIG_TARGET_MODE (dans l'union)
+        // DISPLAYCONFIG_TARGET_MODE (in the union)
         public const int TmPixelRate = ModeUnion + 0;
-        // vSyncFreq (hSyncFreq est à +8) : c'est lui qui donne la fréquence de rafraîchissement.
+        // vSyncFreq (hSyncFreq is at +8): it is the one that gives the refresh rate.
         public const int TmRefreshNumerator = ModeUnion + 16;
         public const int TmRefreshDenominator = ModeUnion + 20;
         public const int TmActiveCx = ModeUnion + 24;
         public const int TmActiveCy = ModeUnion + 28;
 
-        // DISPLAYCONFIG_DESKTOP_IMAGE_INFO (dans l'union)
+        // DISPLAYCONFIG_DESKTOP_IMAGE_INFO (in the union)
         public const int DiSourceCx = ModeUnion + 0;
         public const int DiSourceCy = ModeUnion + 4;
         public const int DiRegionLeft = ModeUnion + 8;
@@ -101,7 +101,7 @@ namespace TrayDisplays
         public const int DiRegionRight = ModeUnion + 16;
         public const int DiRegionBottom = ModeUnion + 20;
 
-        // --- DEVMODEW (taille 220) ---
+        // --- DEVMODEW (size 220) ---
         public const uint DmPosition = 0x00000020;
         public const uint CdsTest = 0x00000002;
         public const uint CdsNoReset = 0x10000000;
@@ -114,7 +114,7 @@ namespace TrayDisplays
         public const int DispChangeSuccessful = 0;
         public const int DispChangeRestart = 1;
 
-        // --- Moniteurs ---
+        // --- Monitors ---
         public const uint MonitorIsPrimary = 0x00000001;
 
         // --- Flags DISPLAY_DEVICEW.StateFlags ---
@@ -136,7 +136,7 @@ namespace TrayDisplays
             out uint numPaths,
             out uint numModes);
 
-        // Paquet DISPLAYCONFIG_TARGET_DEVICE_NAME (420 octets) passé en buffer brut.
+        // DISPLAYCONFIG_TARGET_DEVICE_NAME packet (420 bytes) passed as a raw buffer.
         [DllImport("user32.dll")]
         public static extern int DisplayConfigGetDeviceInfo(IntPtr requestPacket);
 
@@ -204,8 +204,8 @@ namespace TrayDisplays
         public static extern int GetSystemMetrics(int nIndex);
     }
 
-    // DEVMODEW : layout séquentiel, total 220 octets.
-    // Offsets vérifiés par offsetof dans le SDK : dmSize@68, dmFields@72, dmPosition@76/80,
+    // DEVMODEW: sequential layout, 220 bytes in total.
+    // Offsets checked with offsetof in the SDK: dmSize@68, dmFields@72, dmPosition@76/80,
     // dmBitsPerPel@168, dmPelsWidth@172, dmPelsHeight@176, dmDisplayFrequency@184.
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct DevMode
@@ -244,16 +244,16 @@ namespace TrayDisplays
         public uint dmPanningHeight;     // 216
     }
 
-    // DISPLAY_DEVICEW (840 octets) : cb, DeviceName[32], DeviceString[128], StateFlags,
+    // DISPLAY_DEVICEW (840 bytes): cb, DeviceName[32], DeviceString[128], StateFlags,
     // DeviceID[128], DeviceKey[128].
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct DisplayDeviceW
     {
         public int cb;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string DeviceName;            // \\.\DISPLAY1 ou \\.\DISPLAY1\Monitor0
+        public string DeviceName;            // \\.\DISPLAY1 or \\.\DISPLAY1\Monitor0
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string DeviceString;          // description (carte ou moniteur)
+        public string DeviceString;          // description (adapter or monitor)
         public int StateFlags;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string DeviceID;
@@ -261,7 +261,7 @@ namespace TrayDisplays
         public string DeviceKey;
     }
 
-    // MONITORINFOEXW : cb@0, rcMonitor@4, rcWork@20, dwFlags@36, szDevice@40.
+    // MONITORINFOEXW: cb@0, rcMonitor@4, rcWork@20, dwFlags@36, szDevice@40.
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct MonitorInfoEx
     {

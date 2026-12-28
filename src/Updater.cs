@@ -19,8 +19,8 @@ namespace TrayDisplays
         public string ChecksumsUrl;
     }
 
-    // Mise à jour depuis les releases GitHub produites par .github/workflows/release.yml :
-    // un zip contenant TrayDisplays.exe, accompagné de SHA256SUMS.
+    // Update from the GitHub releases produced by .github/workflows/release.yml:
+    // a zip containing TrayDisplays.exe, along with SHA256SUMS.
     internal static class Updater
     {
         public const string ReleasesPage = "https://github.com/sebsebseb1982/tray-displays/releases/latest";
@@ -29,7 +29,7 @@ namespace TrayDisplays
         private const string ExeName = "TrayDisplays.exe";
         private const string ChecksumsName = "SHA256SUMS";
 
-        // Version inscrite par build.ps1 ; 0.0.0 pour un build local.
+        // Version written by build.ps1; 0.0.0 for a local build.
         public static Version CurrentVersion
         {
             get
@@ -39,17 +39,17 @@ namespace TrayDisplays
             }
         }
 
-        // Version telle qu'affichée dans le panneau et le menu.
+        // Version as shown in the panel and the menu.
         public static string VersionLabel
         {
             get
             {
                 Version v = CurrentVersion;
-                return v == new Version(0, 0, 0) ? "build local" : "v" + v;
+                return v == new Version(0, 0, 0) ? L.T("version.local") : "v" + v;
             }
         }
 
-        // Renvoie la dernière release si elle est plus récente que `current`, sinon null.
+        // Returns the latest release if it is newer than `current`, otherwise null.
         public static UpdateInfo Check(Version current)
         {
             string json;
@@ -84,12 +84,12 @@ namespace TrayDisplays
                     info.PackageUrl = url;
                 }
             }
-            // Release incomplète (assets pas encore envoyés) : on réessaiera au prochain démarrage.
+            // Incomplete release (assets not uploaded yet): try again at the next start.
             return info.PackageUrl == null || info.ChecksumsUrl == null ? null : info;
         }
 
-        // Télécharge, vérifie et remplace `exePath`. L'exe en cours d'exécution ne peut pas être
-        // écrasé, mais il peut être renommé : il devient .old, supprimé au démarrage suivant.
+        // Downloads, verifies and replaces `exePath`. A running exe cannot be overwritten,
+        // but it can be renamed: it becomes .old, deleted at the next start.
         public static void Install(UpdateInfo info, string exePath)
         {
             byte[] package;
@@ -122,8 +122,8 @@ namespace TrayDisplays
             }
         }
 
-        // Efface l'ancien exe laissé par Install ; le processus précédent peut mettre un instant
-        // à se terminer.
+        // Deletes the old exe left by Install; the previous process may take a moment
+        // to exit.
         public static void Cleanup(string exePath)
         {
             string old = exePath + ".old";
@@ -146,16 +146,16 @@ namespace TrayDisplays
 
         private static WebClient CreateClient()
         {
-            // TLS 1.2, exigé par GitHub et pas toujours activé par défaut sur .NET Framework 4.x.
+            // TLS 1.2, required by GitHub and not always enabled by default on .NET Framework 4.x.
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
 
             WebClient web = new WebClient();
             web.Encoding = Encoding.UTF8;
-            web.Headers[HttpRequestHeader.UserAgent] = "TrayDisplays"; // obligatoire pour l'API GitHub
+            web.Headers[HttpRequestHeader.UserAgent] = "TrayDisplays"; // required by the GitHub API
             return web;
         }
 
-        // Format sha256sum : "<empreinte>  <fichier>".
+        // sha256sum format: "<checksum>  <file>".
         private static void Verify(byte[] package, string checksums, string packageName)
         {
             string actual;
@@ -173,10 +173,10 @@ namespace TrayDisplays
                     {
                         return;
                     }
-                    throw new InvalidDataException("Empreinte SHA256 incorrecte pour " + packageName);
+                    throw new InvalidDataException(L.T("update.badChecksum", packageName));
                 }
             }
-            throw new InvalidDataException("Aucune empreinte SHA256 pour " + packageName);
+            throw new InvalidDataException(L.T("update.noChecksum", packageName));
         }
 
         private static void Extract(byte[] package, string destination)
@@ -186,7 +186,7 @@ namespace TrayDisplays
                 ZipArchiveEntry entry = zip.GetEntry(ExeName);
                 if (entry == null)
                 {
-                    throw new InvalidDataException(ExeName + " absent de l'archive");
+                    throw new InvalidDataException(L.T("update.missingExe", ExeName));
                 }
                 entry.ExtractToFile(destination, true);
             }
