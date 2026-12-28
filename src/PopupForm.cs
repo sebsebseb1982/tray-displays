@@ -298,6 +298,7 @@ namespace TrayDisplays
             DrawHeader(g);
             DrawScreens(g);
             DrawButtons(g);
+            DrawVersion(g);
             DrawStatus(g);
         }
 
@@ -445,6 +446,14 @@ namespace TrayDisplays
                 TextRenderer.DrawText(g, text, this.Font, r, ButtonText,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
+        }
+
+        // À gauche de la rangée des boutons (alignés à droite).
+        private void DrawVersion(Graphics g)
+        {
+            Rectangle row = new Rectangle(_statusRect.X, _statusRect.Y - S(10) - S(28), _statusRect.Width, S(28));
+            TextRenderer.DrawText(g, Updater.VersionLabel, _smallFont, row, DimText,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 
         private void DrawStatus(Graphics g)

@@ -35,6 +35,7 @@ namespace TrayDisplays
 
             // Une seule instance : deux processus se disputeraient la configuration des écrans.
             bool created;
+            bool restart = false;
             using (System.Threading.Mutex single = new System.Threading.Mutex(true, "TrayDisplays.SingleInstance", out created))
             {
                 if (!created)
@@ -50,6 +51,12 @@ namespace TrayDisplays
                 {
                     app.Dispose();
                 }
+                restart = app.RestartRequested;
+            }
+            // Après libération du mutex, sinon la nouvelle instance se fermerait aussitôt.
+            if (restart)
+            {
+                System.Diagnostics.Process.Start(Application.ExecutablePath);
             }
             return 0;
         }

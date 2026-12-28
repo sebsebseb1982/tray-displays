@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace TrayDisplays
@@ -23,13 +24,16 @@ namespace TrayDisplays
         private readonly PopupForm _popup;
         private readonly NotifyIcon _icon;
         private readonly ContextMenuStrip _menu;
-        private readonly Timer _timer;
+        private readonly System.Windows.Forms.Timer _timer;
         private readonly DisplayFilter _filter;
 
         private Icon _iconImage = null;
         private IntPtr _iconHandle = IntPtr.Zero;
         private string _signature = null;
         private bool _disposed = false;
+
+        // Vrai quand une mise à jour est installée : Program relance alors le nouvel exe.
+        public bool RestartRequested { get; private set; }
 
         public TrayApp(DisplayState state)
         {
@@ -49,12 +53,93 @@ namespace TrayDisplays
             _filter = new DisplayFilter(this);
             Application.AddMessageFilter(_filter);
 
-            _timer = new Timer();
+            _timer = new System.Windows.Forms.Timer();
             _timer.Interval = 1500;
             _timer.Tick += delegate { Rebuild(); };
             _timer.Start();
 
             Rebuild();
+            StartUpdateCheck();
+        }
+
+        // Cherche une nouvelle release en arrière-plan ; les dialogues reviennent sur le thread UI.
+        private void StartUpdateCheck()
+        {
+            // Créé par les contrôles WinForms ci-dessus.
+            SynchronizationContext ui = SynchronizationContext.Current;
+            Thread worker = new Thread(delegate()
+            {
+                Updater.Cleanup(Application.ExecutablePath);
+
+                Version current = Updater.CurrentVersion;
+                if (current == new Version(0, 0, 0))
+                {
+                    return; // build local : ne pas le remplacer par une release
+                }
+
+                UpdateInfo update;
+                try
+                {
+                    update = Updater.Check(current);
+                }
+                catch (Exception)
+                {
+                    return; // hors ligne ou GitHub indisponible : silencieux au démarrage
+                }
+                if (update != null)
+                {
+                    ui.Post(delegate { OfferUpdate(update); }, null);
+                }
+            });
+            worker.IsBackground = true;
+            worker.Start();
+        }
+
+        private void OfferUpdate(UpdateInfo update)
+        {
+            string question = string.Format(
+                "La version {0} est disponible (version actuelle : {1}).\n\nL'installer et redémarrer l'application ?",
+                update.Version, Updater.CurrentVersion);
+            if (Ask(question, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return; // reproposée au prochain démarrage
+            }
+
+            SynchronizationContext ui = SynchronizationContext.Current;
+            Thread worker = new Thread(delegate()
+            {
+                try
+                {
+                    Updater.Install(update, Application.ExecutablePath);
+                }
+                catch (Exception ex)
+                {
+                    ui.Post(delegate { ReportUpdateFailure(ex.Message); }, null);
+                    return;
+                }
+                ui.Post(delegate { RestartRequested = true; Quit(); }, null);
+            });
+            // Thread de premier plan : quitter pendant l'installation ne doit pas l'interrompre.
+            worker.Start();
+        }
+
+        private void ReportUpdateFailure(string error)
+        {
+            string question = "Mise à jour impossible : " + error + "\n\nOuvrir la page de téléchargement ?";
+            if (Ask(question, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            {
+                System.Diagnostics.Process.Start(Updater.ReleasesPage);
+            }
+        }
+
+        // Sans fenêtre propriétaire au premier plan, le dialogue peut s'ouvrir derrière les autres.
+        private static DialogResult Ask(string text, MessageBoxButtons buttons, MessageBoxIcon icon)
+        {
+            using (Form owner = new Form())
+            {
+                owner.TopMost = true;
+                return MessageBox.Show(owner, text, "Tray Displays", buttons, icon);
+            }
         }
 
         private void OnTrayMouseClick(object sender, MouseEventArgs e)
@@ -147,6 +232,9 @@ namespace TrayDisplays
             _menu.Items.Add(MenuItem("Réactiver tous les écrans", delegate { Report(_state.RestoreAll()); }));
 
             _menu.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem version = new ToolStripMenuItem("Tray Displays " + Updater.VersionLabel);
+            version.Enabled = false;
+            _menu.Items.Add(version);
             _menu.Items.Add(MenuItem("Quitter", delegate { Quit(); }));
         }
 
